@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Punto Débil · Entrenador de ajedrez</title>
+<meta name="claude:search" content="Entrenador de ajedrez: importas tus partidas en PGN, ves tus debilidades por apertura y fase, armas un repertorio, preparas rivales y practicas en un tablero. Interfaz oscura con pestañas.">
+<style>
+:root{--bg:#10141b;--card:#1a212c;--tx:#eef1f6;--mu:#9aa6b8;--ac:#9cc2ff;--bad:#ff8b7d;--ok:#7fd8a0}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:16px}
+h1{margin:4px 0;font-size:26px}h2{font-size:18px;margin:0 0 8px}p{margin:6px 0}.mu{color:var(--mu);font-size:14px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
+button,select,input,textarea{font:inherit;border-radius:9px;border:1px solid #334055;background:#222b39;color:var(--tx);padding:8px 12px;max-width:100%}
+button{cursor:pointer}button.p{background:var(--ac);color:#0b1220;border:0;font-weight:600}
+textarea,input[type=text]{width:100%;box-sizing:border-box;margin:4px 0}
+nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+nav button{white-space:nowrap}nav button.on{background:var(--ac);color:#0b1220}
+section{display:none}section.on{display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:5px 3px;border-bottom:1px solid #2c3646}
+#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:8px;overflow:hidden;margin:8px 0}
+#board div{display:flex;align-items:center;justify-content:center;font-size:min(10vw,58px);line-height:1;cursor:pointer;color:#111;aspect-ratio:1;min-width:0}
+#board .l{background:#e8edf5}#board .d{background:#7d96bd}#board .s{background:#f2d675}
+#board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+</style></head><body><main>
+<h1>♞ Punto Débil</h1><p class="mu">Encuentra en qué fallas y entrénalo.</p>
+<nav id="nav"></nav>
+
+<section id="s0">
+<div class="card"><h2>Conecta tus cuentas</h2>
+<p class="mu">Solo se necesita tu usuario; no te pide contraseña. Se leen tus partidas públicas.</p>
+<input type="text" id="cc" placeholder="Usuario de Chess.com" autocapitalize="off">
+<input type="text" id="li" placeholder="Usuario de Lichess" autocapitalize="off">
+<p>Revisar con Stockfish <select id="depthn"><option value="8">las 8 más recientes</option><option value="30">las 30 más recientes</option><option value="0">todas (puede tardar horas)</option></select></p>
+<p><button class="p" id="con">Traer todas mis partidas</button> <button id="stop" hidden>Detener análisis</button></p>
+<p id="cst" class="mu"></p></div>
+<div class="card"><h2>O pega un PGN</h2>
+<p class="mu">En Lichess o Chess.com descarga tus partidas en PGN y pégalas aquí.</p>
+<input type="text" id="me" placeholder="Tu usuario (como aparece en el PGN)">
+<textarea id="pgn" rows="6" placeholder="Pega tu PGN"></textarea>
+<input type="file" id="file" accept=".pgn,.txt">
+<p><button class="p" id="go">Analizar</button> <button id="demo">Ver ejemplo</button></p>
+<p id="st" class="mu"></p></div>
+<div id="rep"></div></section>
+
+<section id="s1">
+<div class="card"><h2>Repertorio con un botón</h2>
+<p>Nivel <select id="lvl"><option value="0">Principiante</option><option value="1" selected>Intermedio</option><option value="2">Avanzado</option></select>
+Estilo <select id="sty"><option value="s">Sólido</option><option value="a">Agresivo</option></select></p>
+<p>Respuestas rivales a cubrir <select id="cov"><option>1</option><option selected>2</option><option>3</option></select></p>
+<button class="p" id="gen">Generar repertorio</button></div><div id="lines"></div></section>
+
+<section id="s2">
+<div class="card"><h2>Preparar un rival</h2>
+<input type="text" id="rn" placeholder="Usuario del rival">
+<textarea id="rp" rows="6" placeholder="Pega el PGN de tu rival"></textarea>
+<button class="p" id="rgo">Buscar sus puntos débiles</button></div><div id="rout"></div></section>
+
+<section id="s3">
+<div class="card"><h2 id="qt">Práctica</h2><p id="qm" class="mu">Genera un repertorio o analiza partidas para empezar.</p>
+<div id="board"></div><p id="fb"></p>
+<button id="hint">Pista</button> <button id="next">Siguiente</button> <button id="why" hidden>Explícame el plan</button>
+<p id="ai" style="white-space:pre-wrap"></p></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let errors=load('pd_err',[]),lines=load('pd_lines',[]),score=load('pd_score',{});
+
+['Debilidades','Repertorio','Rival','Practicar'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(i);$('nav').append(b)});
+function tab(i){[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i==j));document.querySelectorAll('section').forEach((s,j)=>s.classList.toggle('on',i==j));if(i==3&&!cur)next()}
+
+/* ---- PGN ---- */
+function parse(txt){return txt.replace(/\r/g,'').split(/\n(?=\[Event )/).map(t=>{const h={};for(const m of t.matchAll(/^\[(\w+) "(.*)"\]/gm))h[m[1]]=m[2];
+if(h.SetUp=='1'||(h.Variant&&h.Variant!='Standard'))return null;
+let x=t.replace(/^\[.*\]$/gm,' ').replace(/\{[^}]*\}|;.*$/gm,' ');while(/\([^()]*\)/.test(x))x=x.replace(/\([^()]*\)/g,' ');
+const m=x.replace(/\d+\.+|\$\d+|1-0|0-1|1\/2-1\/2|\*|[!?]+/g,' ').trim().split(/\s+/);return m.length>3?{h,m}:null}).filter(Boolean)}
+function side(g,u){u=u.trim().toLowerCase();return(g.h.White||'').toLowerCase()==u?'w':(g.h.Black||'').toLowerCase()==u?'b':null}
+function points(g,c){const r=g.h.Result;return r=='1/2-1/2'?.5:r=='1-0'?+(c=='w'):r=='0-1'?+(c=='b'):null}
+const opening=g=>g.h.Opening?g.h.Opening.split(':')[0]:g.h.ECOUrl?g.h.ECOUrl.split('/openings/')[1].split(/-(?=\d)|\.\.\./)[0].replace(/-/g,' '):g.m.slice(0,4).join(' ');
+function stats(gs,u){const o={};for(const g of gs){const c=typeof u=='function'?u(g):side(g,u),p=c&&points(g,c);if(p==null)continue;const k=(c=='w'?'Blancas · ':'Negras · ')+opening(g);o[k]??={n:0,p:0};o[k].n++;o[k].p+=p}
+return Object.entries(o).map(([k,v])=>({k,n:v.n,s:Math.round(100*v.p/v.n)})).sort((a,b)=>b.n-a.n)}
+const table=a=>'<table><tr><th>Apertura</th><th>Partidas</th><th>Puntos</th></tr>'+a.slice(0,8).map(r=>`<tr><td>${esc(r.k)}</td><td>${r.n}</td><td class="${r.s<45?'bad':'ok'}">${r.s}%</td></tr>`).join('')+'</table>';
+
+/* ---- motor ---- */
+let engine;
+function startEngine(){return engine??=new Promise((ok,no)=>{try{const w=new Worker(URL.createObjectURL(new Blob(['importScripts("https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js")'],{type:'text/javascript'})));
+const t=setTimeout(()=>no('timeout'),20000);w.onerror=no;w.onmessage=e=>{if(e.data=='uciok'){clearTimeout(t);ok(w)}};w.postMessage('uci')}catch(e){no(e)}})}
+function evalPos(w,fen){return new Promise(ok=>{let s=0;w.onmessage=e=>{const l=String(e.data),m=l.match(/score (cp|mate) (-?\d+)/);if(m)s=m[1]=='cp'?+m[2]:(+m[2]>0?3000:-3000);if(l.startsWith('bestmove'))ok({s:Math.max(-1500,Math.min(1500,s)),best:l.split(' ')[1]})};w.postMessage('position fen '+fen);w.postMessage('go depth 10')})}
+const phase=(ply,g)=>ply<20?'Apertura':g.fen().split(' ')[0].replace(/[^qrbnQRBN]/g,'').length<=6?'Final':'Medio juego';
+
+let busy=false,halt=false;
+async function analyze(games,isMe,limit=8){if(busy)return;halt=false;let all=games,mine=games;
+if(!games){const u=$('me').value;all=parse($('pgn').value);mine=all.filter(g=>side(g,u));isMe=g=>side(g,u)}
+if(!mine.length){$('st').textContent=all.length?'Tu usuario no aparece en esas partidas.':'No pude leer partidas en ese PGN.';return}
+busy=true;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`;$('rep').innerHTML=head;
+try{$('st').textContent='Cargando el motor…';const w=await startEngine(),ph={},found=[],sample=limit?mine.slice(0,limit):mine;let done=0;$('stop').hidden=false;
+for(const[i,g]of sample.entries()){$('st').textContent=`Stockfish revisando partida ${i+1} de ${sample.length}…`;if(halt)break;const c=isMe(g),b=new Chess();done++;
+for(let p=0;p<Math.min(g.m.length,80);p++){if(halt)break;if(b.turn()!=c){if(!b.move(g.m[p],{sloppy:true}))break;continue}
+const fen=b.fen(),f=phase(p,b),a=await evalPos(w,fen),mv=b.move(g.m[p],{sloppy:true});if(!mv)break;ph[f]??={n:0,e:0,l:0};ph[f].n++;
+const played=mv.from+mv.to+(mv.promotion||'');if(played==a.best)continue;
+const after=b.game_over()?(b.in_checkmate()?-1500:0):(await evalPos(w,b.fen())).s,loss=Math.max(0,a.s+after);ph[f].l+=Math.min(loss,500);
+if(loss>=150){ph[f].e++;found.push({fen,best:a.best,played:mv.san,f,loss})}}}
+errors=found.sort((a,b)=>b.loss-a.loss).slice(0,30);save('pd_err',errors);
+const rows=Object.entries(ph).map(([k,v])=>({k,e:v.e,r:100*v.e/v.n,l:Math.round(v.l/v.n)/100})),worst=[...rows].sort((a,b)=>b.l-a.l)[0];
+$('rep').innerHTML=`<div class="card"><h2>Tu punto débil: ${worst.k.toLowerCase()}</h2><table><tr><th>Fase</th><th>Errores graves</th><th>Pérdida por jugada</th></tr>${rows.map(r=>`<tr><td>${r.k}</td><td>${r.e} (${r.r.toFixed(0)}%)</td><td>${r.l.toFixed(2)} peones</td></tr>`).join('')}</table><p class="mu">${done} partidas revisadas, hasta la jugada 40, a profundidad 10.</p><button class="p" id="fix">Practicar mis ${errors.length} errores</button></div>`+head;
+$('fix').onclick=()=>{cur=null;tab(3)};$('st').textContent='Listo.';
+}catch(e){$('st').textContent='No se pudo cargar el motor aquí; te muestro solo las estadísticas por apertura.'}busy=false;$('stop').hidden=true}
+
+/* ---- repertorio: [color, estilo, nivel mín, contra, línea, plan] ---- */
+const R=[
+['w','s',0,'1...e5','e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O','Italiana lenta: c3 y d3, enroca, lleva el caballo b1-d2-f1-g3 y prepara d4.'],
+['w','s',0,'1...c5','e4 c5 c3 d5 exd5 Qxd5 d4 Nf6 Nf3','Alapín: construye centro con c3 y d4; desarrolla ganando tiempos sobre la dama.'],
+['w','s',0,'1...e6','e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3','Francesa avanzada: sostén d4; tienes más espacio en el flanco de rey.'],
+['w','a',0,'1...e5','e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5','Escocesa: abre el centro pronto y usa el peón e5 para incomodar sus piezas.'],
+['w','a',1,'1...c5','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3','Siciliana abierta: Be3, f3, Dd2, enroque largo y avanza en el flanco de rey.'],
+['w','a',0,'1...e6','e4 e6 d4 d5 Nc3 Nf6 Bg5','Francesa: clava el caballo y gana espacio con e5 en el momento justo.'],
+['b','s',0,'1.e4','e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5','Caro-Kann: saca el alfil antes de e6 y golpea el centro con c5.'],
+['b','s',0,'1.d4','d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O','Gambito de dama declinado: rey seguro y luego libera con c5 o dxc4.'],
+['b','s',1,'1.c4','c4 e5 Nc3 Nf6 Nf3 Nc6','Inglesa: ocupa el centro y desarrolla natural; busca d5.'],
+['b','a',1,'1.e4','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6','Dragón: alfil en g7 y contrajuego por la columna c.'],
+['b','a',1,'1.d4','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5','India de rey: deja que ocupe el centro, rómpelo con e5 y ataca con f5.'],
+['b','a',0,'1.c4','c4 e5 Nc3 Nf6 g3 d5 cxd5 Nxd5','Inglesa: d5 temprano para abrir líneas a tus piezas.']];
+const sanList=l=>l.split(' ').map((m,i)=>(i%2?'':(i/2+1)+'.')+m).join(' ');
+$('gen').onclick=()=>{const l=+$('lvl').value,s=$('sty').value,n=+$('cov').value;
+lines=['w','b'].flatMap(c=>{let a=R.filter(r=>r[0]==c&&r[1]==s&&r[2]<=l);if(a.length<n)a=a.concat(R.filter(r=>r[0]==c&&r[1]!=s&&r[2]<=l&&!a.some(x=>x[3]==r[3])));return a.slice(0,n)});save('pd_lines',lines);showLines()};
+function showLines(){if(!lines.length)return;$('lines').innerHTML=lines.map(r=>`<div class="card"><h2>${r[0]=='w'?'Blancas':'Negras'} contra ${r[3]}</h2><p>${sanList(r[4])}</p><p class="mu"><b>Plan:</b> ${r[5]}</p></div>`).join('')+'<button class="p" id="pr">Practicar repertorio</button>';$('pr').onclick=()=>{cur=null;tab(3)}}
+showLines();
+
+$('rgo').onclick=()=>{const u=$('rn').value,g=parse($('rp').value).filter(g=>side(g,u));if(!g.length){$('rout').innerHTML='<p class="bad">No encontré partidas de ese usuario en el PGN.</p>';return}
+const a=stats(g,u),weak=a.filter(r=>r.n>=2).sort((x,y)=>x.s-y.s)[0];
+$('rout').innerHTML=`<div class="card"><h2>${weak?'Llévalo a: '+esc(weak.k):'Faltan partidas'}</h2><p>${weak?`Ahí solo saca ${weak.s}% en ${weak.n} partidas (colores desde su lado).`:'Necesito al menos 2 partidas de una misma apertura.'}</p>${g.length<20?'<p class="mu">Con menos de 20 partidas, tómalo como pista y no como conclusión.</p>':''}${table(a)}</div>`};
+
+/* ---- práctica con repetición espaciada ---- */
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};let cur=null,game,sel=null,turnNo=0;
+function items(){return[...errors.map(e=>({id:e.fen,err:e})),...lines.map(l=>({id:l[3]+l[4],line:l}))]}
+function next(){const all=items();if(!all.length)return draw();turnNo++;
+const due=all.filter(x=>x.id!=cur?.id).sort((a,b)=>(score[a.id]?.due??0)-(score[b.id]?.due??0));cur=due[0]||all[0];cur.miss=false;sel=null;$('fb').textContent='';$('ai').textContent='';
+if(cur.err){game=new Chess(cur.err.fen);$('qt').textContent='Corrige tu error';$('qm').textContent=`${cur.err.f}. Juegan ${game.turn()=='w'?'blancas':'negras'}; en la partida jugaste ${cur.err.played}. Encuentra algo mejor.`}
+else{game=new Chess();cur.ms=cur.line[4].split(' ');cur.i=0;if(cur.line[0]=='b')game.move(cur.ms[cur.i++]);$('qt').textContent='Repertorio: contra '+cur.line[3];$('qm').textContent=`Juegas con ${cur.line[0]=='w'?'blancas':'negras'}.`}draw()}
+function draw(){const flip=game&&(cur?.line?cur.line[0]:cur?.err.fen.split(' ')[1])=='b',b=$('board');b.innerHTML='';if(!game)return;
+for(let i=0;i<64;i++){const j=flip?63-i:i,r=j>>3,f=j%8,sq='abcdefgh'[f]+(8-r),p=game.get(sq),d=document.createElement('div');d.className=((r+f)%2?'d':'l')+(sel==sq?' s':'')+(p?.color=='w'?' w':'');d.textContent=p?G[p.type]+'︎':'';d.onclick=()=>click(sq);b.append(d)}}
+function grade(){const k=cur.id,box=cur.miss?0:(score[k]?.box??0)+1;score[k]={box,due:Date.now()+(cur.miss?0:2**box*36e5)};save('pd_score',score)}
+function click(sq){if(!cur||cur.done===turnNo||cur.wait)return;const p=game.get(sq);if(p&&p.color==game.turn()){sel=sq;return draw()}if(!sel)return;
+const m=game.move({from:sel,to:sq,promotion:'q'});sel=null;if(!m)return draw();
+const good=cur.err?m.from+m.to+(m.promotion||'')==cur.err.best.slice(0,4)+(m.promotion?cur.err.best[4]||'q':''):m.san==cur.ms[cur.i];
+if(!good){game.undo();cur.miss=true;$('fb').innerHTML='<span class="bad">No es esa. Intenta otra vez.</span>';return draw()}
+$('fb').innerHTML='<span class="ok">¡Correcto!</span>';draw();
+if(cur.err)return finish('El motor prefiere esta jugada.');
+cur.i++;if(cur.i>=cur.ms.length)return finish('Línea completa. Plan: '+cur.line[5]);
+const it=cur;it.wait=true;setTimeout(()=>{it.wait=false;if(cur!==it)return;game.move(it.ms[it.i++]);draw();if(it.i>=it.ms.length)finish('Línea completa. Plan: '+it.line[5])},450)}
+function finish(t){cur.done=turnNo;grade();$('fb').innerHTML='<span class="ok">✓ </span>'+esc(t)}
+$('hint').onclick=()=>{if(!cur)return;cur.miss=true;const g=new Chess(game.fen()),m=cur.err?{from:cur.err.best.slice(0,2)}:g.move(cur.ms[cur.i]||'');if(m){sel=m.from;draw()}};
+$('next').onclick=next;
+
+let ask;window.claude?.use('sample').then(s=>{if(s){ask=s;$('why').hidden=false}});
+$('why').onclick=async()=>{if(!cur)return;$('ai').textContent='Pensando…';try{await ask(`Eres entrenador de ajedrez. En español, en máximo 90 palabras, explica la idea y el plan en esta posición. No inventes variantes. FEN: ${game.fen()}. ${cur.err?'Mejor jugada según Stockfish (UCI): '+cur.err.best+'. El alumno jugó: '+cur.err.played:'Línea: '+cur.line[4]+'. Plan base: '+cur.line[5]}. Nivel: ${$('lvl').selectedOptions[0].text}.`,{onText:({text})=>$('ai').textContent=text})}catch{$('ai').textContent='No se pudo obtener la explicación ahora.'}};
+
+$('go').onclick=()=>analyze();
+$('stop').onclick=()=>halt=true;
+async function get(url,opt){const r=await fetch(url,opt);if(r.status==404)throw Error('usuario no encontrado');if(r.status==429)throw Error('demasiadas peticiones, espera un minuto');if(!r.ok)throw Error('error '+r.status);return r}
+async function chessCom(u,say){const{archives}=await(await get(`https://api.chess.com/pub/player/${u}/games/archives`)).json(),out=[];
+for(const[i,url]of[...archives].reverse().entries()){say(`Chess.com: mes ${i+1} de ${archives.length}…`);const{games}=await(await get(url)).json();out.push(...games.filter(g=>g.rules=='chess'&&g.pgn).reverse().map(g=>g.pgn))}return out.join('\n\n')}
+async function lichess(u,say){say('Lichess: descargando (puede tardar varios minutos)…');return(await get(`https://lichess.org/api/games/user/${u}?opening=true&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence`,{headers:{Accept:'application/x-chess-pgn'}})).text()}
+let connecting=false;
+$('con').onclick=async()=>{if(connecting||busy)return;const say=t=>$('cst').textContent=t,accounts=[[$('cc').value.trim().toLowerCase(),chessCom,'Chess.com'],[$('li').value.trim(),lichess,'Lichess']].filter(a=>a[0]);
+if(!accounts.length)return say('Escribe al menos un usuario.');
+connecting=true;const games=[],who=new Map(),notes=[];
+for(const[u,fn,name]of accounts){try{const list=parse(await fn(encodeURIComponent(u),say));for(const g of list){const c=side(g,u);if(c){who.set(g,c);games.push(g)}}notes.push(`${name}: ${list.length} partidas`)}
+catch(e){notes.push(`${name}: ${e instanceof TypeError?'sin conexión. Dentro de Claude esta función está bloqueada; usa el archivo HTML en tu navegador':e.message}`)}}
+connecting=false;say(notes.join(' · '));if(!games.length)return;
+const when=g=>(g.h.UTCDate||g.h.Date||'')+(g.h.UTCTime||'');games.sort((a,b)=>when(b).localeCompare(when(a)));
+save('pd_acc',[$('cc').value,$('li').value]);analyze(games,g=>who.get(g),+$('depthn').value)};
+[$('cc').value,$('li').value]=load('pd_acc',['','']);
+$('file').onchange=async e=>{const f=e.target.files[0];if(f)$('pgn').value=await f.text()};
+$('demo').onclick=()=>{$('me').value='Ejemplo';$('pgn').value=`[Event "Ejemplo inventado"]
+[White "Ejemplo"]
+[Black "Rival"]
+[Result "0-1"]
+[Opening "Italiana"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1`;analyze()};
+tab(0);
+</script></body></html>
