@@ -2,24 +2,27 @@
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Punto Débil · Entrenador de ajedrez</title>
 <meta name="claude:search" content="Entrenador de ajedrez: importas tus partidas en PGN, ves tus debilidades por apertura y fase, armas un repertorio, preparas rivales y practicas en un tablero. Interfaz oscura con pestañas.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#10141b;--card:#1a212c;--tx:#eef1f6;--mu:#9aa6b8;--ac:#9cc2ff;--bad:#ff8b7d;--ok:#7fd8a0}
-body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,sans-serif}
-main{max-width:620px;margin:auto;padding:16px}
-h1{margin:4px 0;font-size:26px}h2{font-size:18px;margin:0 0 8px}p{margin:6px 0}.mu{color:var(--mu);font-size:14px}
-.card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
-button,select,input,textarea{font:inherit;border-radius:9px;border:1px solid #334055;background:#222b39;color:var(--tx);padding:8px 12px;max-width:100%}
-button{cursor:pointer}button.p{background:var(--ac);color:#0b1220;border:0;font-weight:600}
-textarea,input[type=text]{width:100%;box-sizing:border-box;margin:4px 0}
-nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
-nav button{white-space:nowrap}nav button.on{background:var(--ac);color:#0b1220}
+:root{--bg:#0b1210;--card:#131d1a;--line:#26362f;--tx:#f1f5ee;--mu:#99ab9f;--ac:#e8c46a;--bad:#ff8d7a;--ok:#8ddca4}
+body{margin:0;background:radial-gradient(900px 420px at 50% -80px,#1f3a2e,transparent),var(--bg);min-height:100vh;color:var(--tx);font:16px/1.55 Inter,system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:18px 16px 40px}
+h1,h2{font-family:Sora,system-ui,sans-serif}h1{margin:6px 0 2px;font-size:32px;font-weight:800;letter-spacing:-.02em;color:var(--ac)}h2{font-size:18px;margin:0 0 10px}p{margin:8px 0}.mu{color:var(--mu);font-size:14px}
+.card{background:linear-gradient(160deg,#17241f,var(--card));border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 10px 28px #0006}
+button,select,input,textarea{font:inherit;border-radius:12px;border:1px solid var(--line);background:#0e1714;color:var(--tx);padding:10px 14px;max-width:100%}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.p{background:linear-gradient(135deg,#f3d98c,#d9a93f);color:#1b1405;border:0;font-weight:600}
+textarea,input[type=text]{width:100%;box-sizing:border-box;margin:5px 0}
+nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;background:#0b1210ee;padding:10px 0;z-index:2;scrollbar-width:none}
+nav button{white-space:nowrap;border-radius:99px;padding:8px 16px}nav button.on{background:var(--ac);border-color:var(--ac);color:#1b1405;font-weight:600}
 section{display:none}section.on{display:block}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:5px 3px;border-bottom:1px solid #2c3646}
-#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:8px;overflow:hidden;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}th{color:var(--mu);font-weight:600}td,th{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}
+#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border:4px solid #3a2f1c;border-radius:10px;overflow:hidden;margin:10px 0}
 #board div{display:flex;align-items:center;justify-content:center;font-size:min(10vw,58px);line-height:1;cursor:pointer;color:#111;aspect-ratio:1;min-width:0}
-#board .l{background:#e8edf5}#board .d{background:#7d96bd}#board .s{background:#f2d675}
+#board .l{background:#ece6d1}#board .d{background:#6f9a7c}#board .s{background:#e8c46a}
 #board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
+.radar{display:block;width:100%;max-width:420px;margin:0 auto 8px}.radar text{fill:var(--tx);font-size:12px}.radar .v{fill:var(--ac);font-weight:600}
 </style></head><body><main>
 <h1>♞ Punto Débil</h1><p class="mu">Encuentra en qué fallas y entrénalo.</p>
 <nav id="nav"></nav>
@@ -91,10 +94,17 @@ const phase=(ply,g)=>ply<20?'Apertura':g.fen().split(' ')[0].replace(/[^qrbnQRBN
 
 let busy=false,halt=false;
 const CATS=['Apertura','Medio juego','Final','Tácticas','Estrategia'];
+function radar(v){const have=v.filter(x=>x);if(!have.length)return'';const lo=Math.max(0,Math.floor((Math.min(...have)-300)/100)*100),hi=Math.ceil((Math.max(...have)+200)/100)*100;
+const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[180+r*Math.cos(a),150+r*Math.sin(a)]},poly=r=>CATS.map((_,i)=>pt(i,r).join()).join(' ');
+const pts=v.map((x,i)=>x?pt(i,100*(x-lo)/(hi-lo)):null).filter(Boolean);
+return`<svg class="radar" viewBox="0 0 360 290" role="img" aria-label="Radar de Elo estimado. ${CATS.map((k,i)=>k+': '+(v[i]||'faltan datos')).join(', ')}">`+
+[25,50,75,100].map(r=>`<polygon points="${poly(r)}" fill="none" stroke="#31463c"/>`).join('')+CATS.map((_,i)=>`<line x1="180" y1="150" x2="${pt(i,100)[0]}" y2="${pt(i,100)[1]}" stroke="#31463c"/>`).join('')+
+(pts.length>2?`<polygon points="${pts.map(p=>p.join()).join(' ')}" fill="#e8c46a44" stroke="#e8c46a" stroke-width="2"/>`:'')+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#e8c46a"/>`).join('')+
+CATS.map((k,i)=>{const[x,y]=pt(i,122),an=Math.abs(x-180)<10?'middle':x>180?'start':'end',ax=an=='start'?x-14:an=='end'?x+14:x;return`<text x="${ax}" y="${y}" text-anchor="${an}">${k}<tspan class="v" x="${ax}" dy="15">${v[i]||'sin datos'}</tspan></text>`}).join('')+'</svg>'}
 function eloCard(cp,real){const all=['Apertura','Medio juego','Final'].reduce((t,k)=>({n:t.n+(cp[k]?.n||0),l:t.l+(cp[k]?.l||0)}),{n:0,l:0});if(!all.n)return'';
 const avg=Math.max(all.l/all.n,5),base=real.length?real.reduce((a,b)=>a+b,0)/real.length:Math.max(400,Math.min(2800,3100*Math.exp(-avg/100)));
 const elo=c=>Math.round(Math.max(100,base+Math.max(-400,Math.min(400,300*Math.log2(avg/Math.max(c.l/c.n,5)))))/50)*50;
-return`<div class="card"><h2>Tu Elo estimado por área</h2><table><tr><th>Área</th><th>Elo aprox.</th><th>Jugadas</th></tr>${CATS.map(k=>{const c=cp[k];return`<tr><td>${k}</td><td><b>${c&&c.n>=10?elo(c):'faltan datos'}</b></td><td>${c?.n||0}</td></tr>`}).join('')}</table><p class="mu">Es una estimación orientativa, no un Elo oficial. ${real.length?`Parte de tu rating promedio en estas partidas (${Math.round(base)})`:'Tus partidas no traen rating, así que parte solo de la precisión frente al motor'} y sube o baja según cuánto pierdes en cada área. Tácticas: posiciones donde la mejor jugada es captura, jaque o coronación. Estrategia: jugadas tranquilas después de la apertura.</p></div>`}
+return`<div class="card"><h2>Tu Elo estimado por área</h2>${radar(CATS.map(k=>cp[k]?.n>=10?elo(cp[k]):null))}<table><tr><th>Área</th><th>Elo aprox.</th><th>Jugadas</th></tr>${CATS.map(k=>{const c=cp[k];return`<tr><td>${k}</td><td><b>${c&&c.n>=10?elo(c):'faltan datos'}</b></td><td>${c?.n||0}</td></tr>`}).join('')}</table><p class="mu">Es una estimación orientativa, no un Elo oficial. ${real.length?`Parte de tu rating promedio en estas partidas (${Math.round(base)})`:'Tus partidas no traen rating, así que parte solo de la precisión frente al motor'} y sube o baja según cuánto pierdes en cada área. Tácticas: posiciones donde la mejor jugada es captura, jaque o coronación. Estrategia: jugadas tranquilas después de la apertura.</p></div>`}
 async function analyze(games,isMe,limit=8){if(busy)return;halt=false;let all=games,mine=games;
 if(!games){const u=$('me').value;all=parse($('pgn').value);mine=all.filter(g=>side(g,u));isMe=g=>side(g,u)}
 if(!mine.length){$('st').textContent=all.length?'Tu usuario no aparece en esas partidas.':'No pude leer partidas en ese PGN.';return}
