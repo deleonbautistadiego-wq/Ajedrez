@@ -12,7 +12,7 @@ h1,h2{font-family:Sora,system-ui,sans-serif}h1{margin:6px 0 2px;font-size:32px;f
 button,select,input,textarea{font:inherit;border-radius:12px;border:1px solid var(--line);background:#0e1714;color:var(--tx);padding:10px 14px;max-width:100%}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 button{cursor:pointer}button:hover{border-color:var(--ac)}button.p{background:linear-gradient(135deg,#f3d98c,#d9a93f);color:#1b1405;border:0;font-weight:600}
-textarea,input[type=text]{width:100%;box-sizing:border-box;margin:5px 0}
+textarea,input[type=text],input[type=number]{width:100%;box-sizing:border-box;margin:5px 0}
 nav{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;background:#0b1210ee;padding:10px 0;z-index:2;scrollbar-width:none}
 nav button{white-space:nowrap;border-radius:99px;padding:8px 16px}nav button.on{background:var(--ac);border-color:var(--ac);color:#1b1405;font-weight:600}
 section{display:none}section.on{display:block}
@@ -96,6 +96,22 @@ let busy=false,halt=false;
 const CG='https://www.chessigma.com/',ext=(u,t)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
 function reviewUrl(g){const u=g.h.Link||g.h.Site||'';let m=u.match(/^https:\/\/www\.chess\.com\/game\/live\/(\d+)/);if(m)return CG+'import/chesscom/game/live/'+m[1];m=u.match(/^https:\/\/lichess\.org\/(\w{8})/);return m?CG+'import/lichess/'+m[1]:null}
 function reviews(gs){const a=gs.filter(reviewUrl).slice(0,8);return a.length?`<div class="card"><h2>Revisión jugada por jugada</h2>${a.map(g=>`<p>${ext(reviewUrl(g),esc(g.h.White+' vs '+g.h.Black+' · '+g.h.Result))}</p>`).join('')}<p class="mu">Se abre en Chessigma, con Stockfish en tu navegador.</p></div>`:''}
+const TIPS={'Apertura':['Genera tu repertorio y practícalo en esta app.','Después de cada partida, revisa dónde te saliste de él.'],
+'Medio juego':['Antes de cada jugada pregunta: ¿qué amenaza mi rival?','Repite los errores de medio juego en la pestaña Practicar.'],
+'Final':['Practica rey y peón contra rey, oposición y finales de torre (Lucena y Philidor).','Juega hasta el final las posiciones simplificadas y revísalas.'],
+'Tácticas':['Resuelve problemas de clavadas, horquillas y ataques descubiertos.','Antes de mover, revisa jaques, capturas y amenazas de ambos.'],
+'Estrategia':['En jugadas tranquilas, mejora tu peor pieza.','Estudia una partida comentada por semana y anota el plan de cada bando.']};
+function planCard(info){const box=$('plan');if(!box||!info)return;const goal=load('pd_goal',''),mins=load('pd_mins',30);
+box.innerHTML=`<h2>¿Cuál es tu meta de Elo?</h2><p><input type="number" id="goal" min="200" max="3000" step="50" placeholder="Ej. 1500" value="${esc(goal)}"></p><p>Tiempo al día <select id="mins">${[15,30,60].map(m=>`<option value="${m}"${m==mins?' selected':''}>${m} minutos</option>`).join('')}</select></p><button class="p" id="mk">Crear mi plan</button><div id="steps"></div>`;
+const make=()=>{const t=+$('goal').value,m=+$('mins').value,out=$('steps');if(!(t>=200&&t<=3000)){out.innerHTML='<p class="bad">Escribe una meta entre 200 y 3000.</p>';return}
+save('pd_goal',t);save('pd_mins',m);const now=Math.round(info.base/50)*50,gap=t-now,weak=info.areas.sort((a,b)=>a.elo-b.elo).slice(0,2);
+if(!weak.length){out.innerHTML='<p>Faltan datos: analiza más partidas para armar el plan.</p>';return}
+const step=Math.min(t,now+100),part=x=>Math.round(m*x/5)*5;
+out.innerHTML=`<p>${gap>0?`Partes de unos <b>${now}</b> y tu meta es <b>${t}</b> (+${gap}). Primera etapa: <b>${step}</b>.`:`Tu nivel estimado (${now}) ya alcanza esa meta. Puedes ponerte una más alta.`}</p>`+
+weak.map((a,i)=>`<h2>${i+1}. ${a.k} (≈${a.elo}) · ${part(i?.25:.4)} min al día</h2><ul>${TIPS[a.k].map(x=>`<li>${x}</li>`).join('')}</ul>`).join('')+
+`<h2>Jugar y revisar · el resto del tiempo</h2><ul><li>Juega partidas lentas cuando tengas tiempo de revisarlas.</li><li>Cada semana vuelve a analizar tus partidas y compara el radar.</li></ul><p class="mu">Es una guía general; no garantiza una subida ni un plazo.</p>`};
+$('mk').onclick=make;if(goal)make()}
+let planInfo=null;
 const CATS=['Apertura','Medio juego','Final','Tácticas','Estrategia'];
 function radar(v){const have=v.filter(x=>x);if(!have.length)return'';const lo=Math.max(0,Math.floor((Math.min(...have)-300)/100)*100),hi=Math.ceil((Math.max(...have)+200)/100)*100;
 const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[180+r*Math.cos(a),150+r*Math.sin(a)]},poly=r=>CATS.map((_,i)=>pt(i,r).join()).join(' ');
@@ -107,11 +123,12 @@ CATS.map((k,i)=>{const[x,y]=pt(i,122),an=Math.abs(x-180)<10?'middle':x>180?'star
 function eloCard(cp,real){const all=['Apertura','Medio juego','Final'].reduce((t,k)=>({n:t.n+(cp[k]?.n||0),l:t.l+(cp[k]?.l||0)}),{n:0,l:0});if(!all.n)return'';
 const avg=Math.max(all.l/all.n,5),base=real.length?real.reduce((a,b)=>a+b,0)/real.length:Math.max(400,Math.min(2800,3100*Math.exp(-avg/100)));
 const elo=c=>Math.round(Math.max(100,base+Math.max(-400,Math.min(400,300*Math.log2(avg/Math.max(c.l/c.n,5)))))/50)*50;
+planInfo={base,areas:CATS.filter(k=>cp[k]?.n>=10).map(k=>({k,elo:elo(cp[k])}))};
 return`<div class="card"><h2>Tu Elo estimado por área</h2>${radar(CATS.map(k=>cp[k]?.n>=10?elo(cp[k]):null))}<table><tr><th>Área</th><th>Elo aprox.</th><th>Jugadas</th></tr>${CATS.map(k=>{const c=cp[k];return`<tr><td>${k}</td><td><b>${c&&c.n>=10?elo(c):'faltan datos'}</b></td><td>${c?.n||0}</td></tr>`}).join('')}</table><p class="mu">Es una estimación orientativa, no un Elo oficial. ${real.length?`Parte de tu rating promedio en estas partidas (${Math.round(base)})`:'Tus partidas no traen rating, así que parte solo de la precisión frente al motor'} y sube o baja según cuánto pierdes en cada área. Tácticas: posiciones donde la mejor jugada es captura, jaque o coronación. Estrategia: jugadas tranquilas después de la apertura.</p></div>`}
 async function analyze(games,isMe,limit=8){if(busy)return;halt=false;let all=games,mine=games;
 if(!games){const u=$('me').value;all=parse($('pgn').value);mine=all.filter(g=>side(g,u));isMe=g=>side(g,u)}
 if(!mine.length){$('st').textContent=all.length?'Tu usuario no aparece en esas partidas.':'No pude leer partidas en ese PGN.';return}
-busy=true;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`+reviews(mine);$('rep').innerHTML=head;
+busy=true;planInfo=null;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`+reviews(mine);$('rep').innerHTML=head;
 try{$('st').textContent='Cargando el motor…';const w=await startEngine(),ph={},cp={},real=[],found=[],sample=limit?mine.slice(0,limit):mine;let done=0;$('stop').hidden=false;
 for(const[i,g]of sample.entries()){$('st').textContent=`Stockfish revisando partida ${i+1} de ${sample.length}…`;if(halt)break;const c=isMe(g),b=new Chess();done++;const r=+g.h[c=='w'?'WhiteElo':'BlackElo'];if(r>0)real.push(r);
 for(let p=0;p<Math.min(g.m.length,80);p++){if(halt)break;if(b.turn()!=c){if(!b.move(g.m[p],{sloppy:true}))break;continue}
@@ -123,8 +140,8 @@ const after=b.game_over()?(b.in_checkmate()?-1500:0):(await evalPos(w,b.fen())).
 if(loss>=150){ph[f].e++;found.push({fen,best:a.best,played:mv.san,f,loss})}}}
 errors=found.sort((a,b)=>b.loss-a.loss).slice(0,30);save('pd_err',errors);
 const rows=Object.entries(ph).map(([k,v])=>({k,e:v.e,r:100*v.e/v.n,l:Math.round(v.l/v.n)/100})),worst=[...rows].sort((a,b)=>b.l-a.l)[0];
-$('rep').innerHTML=`<div class="card"><h2>Tu punto débil: ${worst.k.toLowerCase()}</h2><table><tr><th>Fase</th><th>Errores graves</th><th>Pérdida por jugada</th></tr>${rows.map(r=>`<tr><td>${r.k}</td><td>${r.e} (${r.r.toFixed(0)}%)</td><td>${r.l.toFixed(2)} peones</td></tr>`).join('')}</table><p class="mu">${done} partidas revisadas, hasta la jugada 40, a profundidad 10.</p><button class="p" id="fix">Practicar mis ${errors.length} errores</button></div>`+eloCard(cp,real)+head;
-$('fix').onclick=()=>{cur=null;tab(3)};$('st').textContent='Listo.';
+$('rep').innerHTML=`<div class="card"><h2>Tu punto débil: ${worst.k.toLowerCase()}</h2><table><tr><th>Fase</th><th>Errores graves</th><th>Pérdida por jugada</th></tr>${rows.map(r=>`<tr><td>${r.k}</td><td>${r.e} (${r.r.toFixed(0)}%)</td><td>${r.l.toFixed(2)} peones</td></tr>`).join('')}</table><p class="mu">${done} partidas revisadas, hasta la jugada 40, a profundidad 10.</p><button class="p" id="fix">Practicar mis ${errors.length} errores</button></div>`+eloCard(cp,real)+(planInfo?'<div class="card" id="plan"></div>':'')+head;
+planCard(planInfo);$('fix').onclick=()=>{cur=null;tab(3)};$('st').textContent='Listo.';
 }catch(e){$('st').textContent='No se pudo cargar el motor aquí; te muestro solo las estadísticas por apertura.'}busy=false;$('stop').hidden=true}
 
 /* ---- repertorio: [color, estilo, nivel mín, contra, línea, plan] ---- */
