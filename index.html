@@ -34,14 +34,14 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{color:var(--mu);font
 <input type="text" id="li" placeholder="Usuario de Lichess" autocapitalize="off">
 <p>Revisar con Stockfish <select id="depthn"><option value="8">las 8 más recientes</option><option value="30">las 30 más recientes</option><option value="0">todas (puede tardar horas)</option></select></p>
 <p><button class="p" id="con">Traer todas mis partidas</button> <button id="stop" hidden>Detener análisis</button></p>
-<p id="cst" class="mu"></p></div>
+<p id="cst" class="mu"></p><button id="exp" hidden>Descargar mis partidas (PGN)</button></div>
 <div class="card"><h2>O pega un PGN</h2>
 <p class="mu">En Lichess o Chess.com descarga tus partidas en PGN y pégalas aquí.</p>
-<input type="text" id="me" placeholder="Tu usuario (como aparece en el PGN)">
+<input type="text" id="me" placeholder="Tu usuario en el PGN (si son dos, sepáralos con coma)">
 <textarea id="pgn" rows="6" placeholder="Pega tu PGN"></textarea>
 <input type="file" id="file" accept=".pgn,.txt">
 <p><button class="p" id="go">Analizar</button> <button id="demo">Ver ejemplo</button></p>
-<p id="st" class="mu"></p></div>
+<p id="st" class="mu"></p><p id="cloud" class="mu"></p></div>
 <div id="rep"></div></section>
 
 <section id="s1">
@@ -78,7 +78,7 @@ function parse(txt){return txt.replace(/\r/g,'').split(/\n(?=\[Event )/).map(t=>
 if(h.SetUp=='1'||(h.Variant&&h.Variant!='Standard'))return null;
 let x=t.replace(/^\[.*\]$/gm,' ').replace(/\{[^}]*\}|;.*$/gm,' ');while(/\([^()]*\)/.test(x))x=x.replace(/\([^()]*\)/g,' ');
 const m=x.replace(/\d+\.+|\$\d+|1-0|0-1|1\/2-1\/2|\*|[!?]+/g,' ').trim().split(/\s+/);return m.length>3?{h,m}:null}).filter(Boolean)}
-function side(g,u){u=u.trim().toLowerCase();return(g.h.White||'').toLowerCase()==u?'w':(g.h.Black||'').toLowerCase()==u?'b':null}
+function side(g,u){const us=u.toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);return us.includes((g.h.White||'').toLowerCase())?'w':us.includes((g.h.Black||'').toLowerCase())?'b':null}
 function points(g,c){const r=g.h.Result;return r=='1/2-1/2'?.5:r=='1-0'?+(c=='w'):r=='0-1'?+(c=='b'):null}
 const opening=g=>g.h.Opening?g.h.Opening.split(':')[0]:g.h.ECOUrl?g.h.ECOUrl.split('/openings/')[1].split(/-(?=\d)|\.\.\./)[0].replace(/-/g,' '):g.m.slice(0,4).join(' ');
 function stats(gs,u){const o={};for(const g of gs){const c=typeof u=='function'?u(g):side(g,u),p=c&&points(g,c);if(p==null)continue;const k=(c=='w'?'Blancas · ':'Negras · ')+opening(g);o[k]??={n:0,p:0};o[k].n++;o[k].p+=p}
@@ -198,7 +198,13 @@ $('ops').onclick=e=>{const o=OP[e.target.dataset.i];if(!o)return;turnNo++;cur={i
 let ask;window.claude?.use('sample').then(s=>{if(s){ask=s;$('why').hidden=false}});
 $('why').onclick=async()=>{if(!cur)return;$('ai').textContent='Pensando…';try{await ask(`Eres entrenador de ajedrez. En español, en máximo 90 palabras, explica la idea y el plan en esta posición. No inventes variantes. FEN: ${game.fen()}. ${cur.err?'Mejor jugada según Stockfish (UCI): '+cur.err.best+'. El alumno jugó: '+cur.err.played:'Línea: '+cur.line[4]+'. Plan base: '+cur.line[5]}. Nivel: ${$('lvl').selectedOptions[0].text}.`,{onText:({text})=>$('ai').textContent=text})}catch{$('ai').textContent='No se pudo obtener la explicación ahora.'}};
 
-$('go').onclick=()=>analyze();
+let store=null;
+function recent(t){const parts=t.replace(/\r/g,'').split(/\n(?=\[Event )/);let out='';for(const g of parts){if(out.length+g.length>100000)break;out+=g.trim()+'\n\n'}return out}
+async function persist(){if(!store)return;try{await store.set({me:$('me').value,pgn:recent($('pgn').value),errors,lines,goal:load('pd_goal',''),areas:planInfo?.areas||[],saved:new Date().toISOString()});$('cloud').textContent='Guardado en tu cuenta.'}catch{$('cloud').textContent='No se pudo guardar en tu cuenta.'}}
+(async()=>{if(!window.claude)return;try{const[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);if(!db||!user)return;const ref=db.collection('data/users/'+await user.id()).doc('perfil'),snap=await ref.get();store=ref;
+if(snap.exists&&!$('pgn').value){const d=snap.data();$('me').value=d.me||'';$('pgn').value=d.pgn||'';if(d.errors?.length)errors=[...d.errors];if(d.lines?.length){lines=d.lines.map(l=>[...l]);showLines()}if(d.goal)save('pd_goal',d.goal);if(d.pgn)$('cloud').textContent='Tus partidas guardadas ya están cargadas. Toca Analizar.'}}catch{$('cloud').textContent='No se pudo leer lo guardado.'}})();
+$('go').onclick=async()=>{await analyze();if(side&&parse($('pgn').value).some(g=>side(g,$('me').value)))persist()};
+document.addEventListener('click',e=>{if(e.target.id=='mk'||e.target.id=='gen')setTimeout(()=>{if($('pgn').value)persist()},0)});
 $('stop').onclick=()=>halt=true;
 async function get(url,opt){const r=await fetch(url,opt);if(r.status==404)throw Error('usuario no encontrado');if(r.status==429)throw Error('demasiadas peticiones, espera un minuto');if(!r.ok)throw Error('error '+r.status);return r}
 async function chessCom(u,say){const{archives}=await(await get(`https://api.chess.com/pub/player/${u}/games/archives`)).json(),out=[];
@@ -207,10 +213,11 @@ async function lichess(u,say){say('Lichess: descargando (puede tardar varios min
 let connecting=false;
 $('con').onclick=async()=>{if(connecting||busy)return;const say=t=>$('cst').textContent=t,accounts=[[$('cc').value.trim().toLowerCase(),chessCom,'Chess.com'],[$('li').value.trim(),lichess,'Lichess']].filter(a=>a[0]);
 if(!accounts.length)return say('Escribe al menos un usuario.');
-connecting=true;const games=[],who=new Map(),notes=[];
-for(const[u,fn,name]of accounts){try{const list=parse(await fn(encodeURIComponent(u),say));for(const g of list){const c=side(g,u);if(c){who.set(g,c);games.push(g)}}notes.push(`${name}: ${list.length} partidas`)}
+connecting=true;const games=[],who=new Map(),notes=[],raw=[],names=[];
+for(const[u,fn,name]of accounts){try{const text=await fn(encodeURIComponent(u),say),list=parse(text);raw.push(text.trim());names.push(u);for(const g of list){const c=side(g,u);if(c){who.set(g,c);games.push(g)}}notes.push(`${name}: ${list.length} partidas`)}
 catch(e){notes.push(`${name}: ${e instanceof TypeError?'sin conexión. Dentro de Claude esta función está bloqueada; usa el archivo HTML en tu navegador':e.message}`)}}
-connecting=false;say(notes.join(' · '));if(!games.length)return;
+connecting=false;say(notes.join(' · '));
+if(games.length&&!window.claude){$('exp').hidden=false;$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([raw.join('\n\n')],{type:'application/x-chess-pgn'}));a.download='mis-partidas.pgn';a.click()};say(notes.join(' · ')+'. Usuarios: '+names.join(', '))}if(!games.length)return;
 const when=g=>(g.h.UTCDate||g.h.Date||'')+(g.h.UTCTime||'');games.sort((a,b)=>when(b).localeCompare(when(a)));
 save('pd_acc',[$('cc').value,$('li').value]);analyze(games,g=>who.get(g),+$('depthn').value)};
 [$('cc').value,$('li').value]=load('pd_acc',['','']);
