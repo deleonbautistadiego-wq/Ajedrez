@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{color:var(--mu);font
 #board div{display:flex;align-items:center;justify-content:center;font-size:min(10vw,58px);line-height:1;cursor:pointer;color:#111;aspect-ratio:1;min-width:0}
 #board .l{background:#ece6d1}#board .d{background:#6f9a7c}#board .s{background:#e8c46a}
 #board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
-.bad{color:var(--bad)}.ok{color:var(--ok)}
+.bad{color:var(--bad)}a{color:var(--ac)}.ok{color:var(--ok)}
 .radar{display:block;width:100%;max-width:420px;margin:0 auto 8px}.radar text{fill:var(--tx);font-size:12px}.radar .v{fill:var(--ac);font-weight:600}
 </style></head><body><main>
 <h1>♞ Punto Débil</h1><p class="mu">Encuentra en qué fallas y entrénalo.</p>
@@ -61,7 +61,7 @@ Estilo <select id="sty"><option value="s">Sólido</option><option value="a">Agre
 <div class="card"><h2 id="qt">Práctica</h2><p id="qm" class="mu">Genera un repertorio o analiza partidas para empezar.</p>
 <div id="board"></div><p id="fb"></p>
 <button id="hint">Pista</button> <button id="next">Siguiente</button> <button id="why" hidden>Explícame el plan</button>
-<p id="ai" style="white-space:pre-wrap"></p></div></section>
+<p><a id="cg" target="_blank" rel="noopener" hidden>Analizar esta posición en Chessigma</a></p><p id="ai" style="white-space:pre-wrap"></p></div></section>
 <section id="s4"><div class="card"><h2>30 aperturas populares</h2><input type="text" id="q" placeholder="Buscar apertura o jugada (ej. Siciliana, d4)"></div><div id="ops"></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -93,6 +93,9 @@ function evalPos(w,fen){return new Promise(ok=>{let s=0;w.onmessage=e=>{const l=
 const phase=(ply,g)=>ply<20?'Apertura':g.fen().split(' ')[0].replace(/[^qrbnQRBN]/g,'').length<=6?'Final':'Medio juego';
 
 let busy=false,halt=false;
+const CG='https://www.chessigma.com/',ext=(u,t)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
+function reviewUrl(g){const u=g.h.Link||g.h.Site||'';let m=u.match(/^https:\/\/www\.chess\.com\/game\/live\/(\d+)/);if(m)return CG+'import/chesscom/game/live/'+m[1];m=u.match(/^https:\/\/lichess\.org\/(\w{8})/);return m?CG+'import/lichess/'+m[1]:null}
+function reviews(gs){const a=gs.filter(reviewUrl).slice(0,8);return a.length?`<div class="card"><h2>Revisión jugada por jugada</h2>${a.map(g=>`<p>${ext(reviewUrl(g),esc(g.h.White+' vs '+g.h.Black+' · '+g.h.Result))}</p>`).join('')}<p class="mu">Se abre en Chessigma, con Stockfish en tu navegador.</p></div>`:''}
 const CATS=['Apertura','Medio juego','Final','Tácticas','Estrategia'];
 function radar(v){const have=v.filter(x=>x);if(!have.length)return'';const lo=Math.max(0,Math.floor((Math.min(...have)-300)/100)*100),hi=Math.ceil((Math.max(...have)+200)/100)*100;
 const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[180+r*Math.cos(a),150+r*Math.sin(a)]},poly=r=>CATS.map((_,i)=>pt(i,r).join()).join(' ');
@@ -108,7 +111,7 @@ return`<div class="card"><h2>Tu Elo estimado por área</h2>${radar(CATS.map(k=>c
 async function analyze(games,isMe,limit=8){if(busy)return;halt=false;let all=games,mine=games;
 if(!games){const u=$('me').value;all=parse($('pgn').value);mine=all.filter(g=>side(g,u));isMe=g=>side(g,u)}
 if(!mine.length){$('st').textContent=all.length?'Tu usuario no aparece en esas partidas.':'No pude leer partidas en ese PGN.';return}
-busy=true;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`;$('rep').innerHTML=head;
+busy=true;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`+reviews(mine);$('rep').innerHTML=head;
 try{$('st').textContent='Cargando el motor…';const w=await startEngine(),ph={},cp={},real=[],found=[],sample=limit?mine.slice(0,limit):mine;let done=0;$('stop').hidden=false;
 for(const[i,g]of sample.entries()){$('st').textContent=`Stockfish revisando partida ${i+1} de ${sample.length}…`;if(halt)break;const c=isMe(g),b=new Chess();done++;const r=+g.h[c=='w'?'WhiteElo':'BlackElo'];if(r>0)real.push(r);
 for(let p=0;p<Math.min(g.m.length,80);p++){if(halt)break;if(b.turn()!=c){if(!b.move(g.m[p],{sloppy:true}))break;continue}
@@ -156,7 +159,7 @@ const due=all.filter(x=>x.id!=cur?.id).sort((a,b)=>(score[a.id]?.due??0)-(score[
 function setup(){cur.miss=false;sel=null;$('fb').textContent='';$('ai').textContent='';
 if(cur.err){game=new Chess(cur.err.fen);$('qt').textContent='Corrige tu error';$('qm').textContent=`${cur.err.f}. Juegan ${game.turn()=='w'?'blancas':'negras'}; en la partida jugaste ${cur.err.played}. Encuentra algo mejor.`}
 else{game=new Chess();cur.ms=cur.line[4].split(' ');cur.i=0;if(cur.line[0]=='b')game.move(cur.ms[cur.i++]);$('qt').textContent=(cur.line[1]?'Repertorio: contra ':'Apertura: ')+cur.line[3];$('qm').textContent=`Juegas con ${cur.line[0]=='w'?'blancas':'negras'}.`}draw()}
-function draw(){const flip=game&&(cur?.line?cur.line[0]:cur?.err.fen.split(' ')[1])=='b',b=$('board');b.innerHTML='';if(!game)return;
+function draw(){if(game){$('cg').hidden=false;$('cg').href=CG+'tools/analysis?fen='+encodeURIComponent(game.fen())}const flip=game&&(cur?.line?cur.line[0]:cur?.err.fen.split(' ')[1])=='b',b=$('board');b.innerHTML='';if(!game)return;
 for(let i=0;i<64;i++){const j=flip?63-i:i,r=j>>3,f=j%8,sq='abcdefgh'[f]+(8-r),p=game.get(sq),d=document.createElement('div');d.className=((r+f)%2?'d':'l')+(sel==sq?' s':'')+(p?.color=='w'?' w':'');d.textContent=p?G[p.type]+'︎':'';d.onclick=()=>click(sq);b.append(d)}}
 function grade(){const k=cur.id,box=cur.miss?0:(score[k]?.box??0)+1;score[k]={box,due:Date.now()+(cur.miss?0:2**box*36e5)};save('pd_score',score)}
 function click(sq){if(!cur||cur.done===turnNo||cur.wait)return;const p=game.get(sq);if(p&&p.color==game.turn()){sel=sq;return draw()}if(!sel)return;
@@ -171,7 +174,7 @@ function finish(t){cur.done=turnNo;grade();$('fb').innerHTML='<span class="ok">�
 $('hint').onclick=()=>{if(!cur)return;cur.miss=true;const g=new Chess(game.fen()),m=cur.err?{from:cur.err.best.slice(0,2)}:g.move(cur.ms[cur.i]||'');if(m){sel=m.from;draw()}};
 $('next').onclick=next;
 const OP=[["w", "Italiana", "e4 e5 Nf3 Nc6 Bc4", "Apuntar a f7, preparar c3 y d4.", "Desarrollar con Bc5 o Nf6 y responder en el centro."], ["w", "Ruy López (Española)", "e4 e5 Nf3 Nc6 Bb5", "Presionar al defensor de e5 y construir centro con c3 y d4.", "a6 y b5 para quitar presión; mantener e5."], ["w", "Escocesa", "e4 e5 Nf3 Nc6 d4", "Abrir el centro pronto y ganar espacio.", "Cambiar en d4 y atacar e4 con Nf6 o Bc5."], ["w", "Cuatro caballos", "e4 e5 Nf3 Nc6 Nc3 Nf6", "Desarrollo sólido y simétrico.", "Igualar con Bb4 o d5."], ["b", "Petrov", "e4 e5 Nf3 Nf6", "Capturar en e5 o jugar d4.", "Contraatacar e4 en vez de defender e5."], ["b", "Philidor", "e4 e5 Nf3 d6", "Jugar d4 y usar la ventaja de espacio.", "Posición sólida, aunque algo pasiva."], ["w", "Gambito de rey", "e4 e5 f4", "Abrir la columna f y dominar el centro a cambio de un peón.", "Aceptar y devolver el peón con d5, o declinar con Bc5."], ["w", "Vienesa", "e4 e5 Nc3", "Preparar f4 con apoyo.", "Nf6 y d5 para golpear el centro."], ["b", "Siciliana", "e4 c5", "Nf3 y d4, o sistemas como c3 y Nc3.", "Luchar por d4 y contraatacar en el flanco de dama."], ["b", "Siciliana Najdorf", "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", "Atacar con Be3, Bg5 o Be2.", "a6 controla b5 y prepara e5 o b5."], ["b", "Siciliana Dragón", "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6", "Enroque largo y ataque con h4.", "Alfil en g7 y presión por la columna c."], ["b", "Francesa", "e4 e6 d4 d5", "Ganar espacio con e5 o mantener tensión con Nc3.", "Romper con c5 y f6."], ["b", "Caro-Kann", "e4 c6 d4 d5", "Avanzar e5 o cambiar en d5.", "Estructura firme; sacar el alfil de c8 antes de e6."], ["b", "Escandinava", "e4 d5 exd5 Qxd5 Nc3", "Ganar tiempos atacando la dama.", "Romper e4 de inmediato y desarrollar rápido."], ["b", "Pirc", "e4 d6 d4 Nf6 Nc3 g6", "Ocupar el centro y atacar.", "Dejar avanzar y contraatacar con e5 o c5."], ["b", "Moderna", "e4 g6 d4 Bg7", "Construir un centro amplio.", "Presionar el centro a distancia."], ["b", "Alekhine", "e4 Nf6", "Perseguir el caballo ganando espacio.", "Atacar después los peones adelantados."], ["w", "Gambito de dama", "d4 d5 c4", "Desviar el peón d5 y dominar el centro.", "Aceptar o sostener d5."], ["b", "Gambito de dama declinado", "d4 d5 c4 e6", "Presionar d5 con Nc3 y Bg5.", "Posición sólida; liberar con c5 o e5."], ["b", "Gambito de dama aceptado", "d4 d5 c4 dxc4", "Recuperar el peón y ocupar el centro.", "Desarrollar y golpear con c5."], ["b", "Eslava", "d4 d5 c4 c6", "Presionar el flanco de dama.", "Sostener d5 sin encerrar el alfil de c8."], ["w", "Sistema Londres", "d4 d5 Bf4", "Esquema fácil: e3, c3, Nf3 y Bd3.", "c5 y Qb6 para presionar b2."], ["b", "India de rey", "d4 Nf6 c4 g6 Nc3 Bg7", "Gran centro y ataque en el flanco de dama.", "e5 o c5 y ataque en el flanco de rey."], ["b", "Grünfeld", "d4 Nf6 c4 g6 Nc3 d5", "Construir centro con e4.", "Atacar ese centro con c5 y Bg7."], ["b", "Nimzoindia", "d4 Nf6 c4 e6 Nc3 Bb4", "Lograr e4 y aprovechar la pareja de alfiles.", "Clavar Nc3 y controlar e4."], ["b", "India de dama", "d4 Nf6 c4 e6 Nf3 b6", "Disputar la diagonal con g3.", "Controlar e4 con el alfil en b7."], ["b", "Holandesa", "d4 f5", "g3 y Bg2 para aprovechar las casillas débiles.", "Controlar e4 y atacar el rey."], ["b", "Benoni", "d4 Nf6 c4 c5 d5 e6", "Avanzar e4 y e5 en el centro.", "Mayoría en el flanco de dama y alfil en g7."], ["w", "Inglesa", "c4", "Controlar d5 desde el flanco.", "Responder con e5, c5 o Nf6."], ["w", "Réti", "Nf3 d5 c4", "Presionar el centro con piezas y fianchetto.", "Sostener d5 o avanzar d4."]];
-function showOps(){const q=$('q').value.toLowerCase();$('ops').innerHTML=OP.map((o,i)=>(o[1]+' '+o[2]).toLowerCase().includes(q)?`<div class="card"><h2>${o[1]}</h2><p>${sanList(o[2])}</p><p class="mu"><b>Blancas:</b> ${o[3]}<br><b>Negras:</b> ${o[4]}</p><button data-i="${i}">Practicar</button></div>`:'').join('')}
+function showOps(){const q=$('q').value.toLowerCase();$('ops').innerHTML=OP.map((o,i)=>(o[1]+' '+o[2]).toLowerCase().includes(q)?`<div class="card"><h2>${o[1]}</h2><p>${sanList(o[2])}</p><p class="mu"><b>Blancas:</b> ${o[3]}<br><b>Negras:</b> ${o[4]}</p><button data-i="${i}">Practicar</button> ${ext(CG+'tools/analysis?pgn='+encodeURIComponent(sanList(o[2])),'Analizar en Chessigma')}</div>`:'').join('')}
 $('q').oninput=showOps;showOps();
 $('ops').onclick=e=>{const o=OP[e.target.dataset.i];if(!o)return;turnNo++;cur={id:o[1]+o[2],line:[o[0],'',0,o[1],o[2],o[0]=='w'?o[3]:o[4]]};tab(3);setup()};
 
