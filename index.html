@@ -23,6 +23,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{color:var(--mu);font
 #board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}
 .bad{color:var(--bad)}a{color:var(--ac)}.ok{color:var(--ok)}
 .radar{display:block;width:100%;max-width:420px;margin:0 auto 8px}.radar text{fill:var(--tx);font-size:12px}.radar .v{fill:var(--ac);font-weight:600}
+.chart{width:100%;display:block}.chart text{fill:var(--mu);font-size:10px}.chart .last{fill:var(--tx);font-weight:600}.badge{font:600 13px Inter,system-ui,sans-serif;float:right}.pie{display:flex;gap:18px;align-items:center}.pie svg{width:130px;flex:none}button:disabled{opacity:.4}
 </style></head><body><main>
 <h1>♞ Punto Débil</h1><p class="mu">Encuentra en qué fallas y entrénalo.</p>
 <nav id="nav"></nav>
@@ -63,6 +64,7 @@ Estilo <select id="sty"><option value="s">Sólido</option><option value="a">Agre
 <button id="hint">Pista</button> <button id="next">Siguiente</button> <button id="why" hidden>Explícame el plan</button>
 <p><a id="cg" target="_blank" rel="noopener" hidden>Analizar esta posición en Chessigma</a></p><p id="ai" style="white-space:pre-wrap"></p></div></section>
 <section id="s4"><div class="card"><h2>30 aperturas populares</h2><input type="text" id="q" placeholder="Buscar apertura o jugada (ej. Siciliana, d4)"></div><div id="ops"></div></section>
+<section id="s5"><div id="an"></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
@@ -70,14 +72,14 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 let errors=load('pd_err',[]),lines=load('pd_lines',[]),score=load('pd_score',{});
 
-['Debilidades','Repertorio','Rival','Practicar','Aperturas'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(i);$('nav').append(b)});
+['Debilidades','Repertorio','Rival','Practicar','Aperturas','Analíticas'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{if(i==3&&practiceOnly){practiceOnly=null;cur=null}tab(i)};$('nav').append(b)});
 function tab(i){[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i==j));document.querySelectorAll('section').forEach((s,j)=>s.classList.toggle('on',i==j));if(i==3&&!cur)next()}
 
 /* ---- PGN ---- */
 function parse(txt){return txt.replace(/\r/g,'').split(/\n(?=\[Event )/).map(t=>{const h={};for(const m of t.matchAll(/^\[(\w+) "(.*)"\]/gm))h[m[1]]=m[2];
 if(h.SetUp=='1'||(h.Variant&&h.Variant!='Standard'))return null;
 let x=t.replace(/^\[.*\]$/gm,' ').replace(/\{[^}]*\}|;.*$/gm,' ');while(/\([^()]*\)/.test(x))x=x.replace(/\([^()]*\)/g,' ');
-const m=x.replace(/\d+\.+|\$\d+|1-0|0-1|1\/2-1\/2|\*|[!?]+/g,' ').trim().split(/\s+/);return m.length>3?{h,m}:null}).filter(Boolean)}
+const m=x.replace(/\d+\.+|\$\d+|1-0|0-1|1\/2-1\/2|\*|[!?]+/g,' ').trim().split(/\s+/);const clk=[...t.matchAll(/\[%clk (\d+):(\d+):([\d.]+)\]/g)].map(x=>x[1]*3600+x[2]*60+ +x[3]);return m.length>3?{h,m,clk}:null}).filter(Boolean)}
 function side(g,u){const us=u.toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);return us.includes((g.h.White||'').toLowerCase())?'w':us.includes((g.h.Black||'').toLowerCase())?'b':null}
 function points(g,c){const r=g.h.Result;return r=='1/2-1/2'?.5:r=='1-0'?+(c=='w'):r=='0-1'?+(c=='b'):null}
 const opening=g=>g.h.Opening?g.h.Opening.split(':')[0]:g.h.ECOUrl?g.h.ECOUrl.split('/openings/')[1].split(/-(?=\d)|\.\.\./)[0].replace(/-/g,' '):g.m.slice(0,4).join(' ');
@@ -112,6 +114,30 @@ weak.map((a,i)=>`<h2>${i+1}. ${a.k} (≈${a.elo}) · ${part(i?.25:.4)} min al d�
 `<h2>Jugar y revisar · el resto del tiempo</h2><ul><li>Juega partidas lentas cuando tengas tiempo de revisarlas.</li><li>Cada semana vuelve a analizar tus partidas y compara el radar.</li></ul><p class="mu">Es una guía general; no garantiza una subida ni un plazo.</p>`};
 $('mk').onclick=make;if(goal)make()}
 let planInfo=null;
+let practiceOnly=null,anData=load('pd_an',null);
+const when=g=>(g.h.UTCDate||g.h.Date||'').replace(/\?/g,'0')+(g.h.UTCTime||'');
+function timeScore(g,c){const tc=String(g.h.TimeControl||'');if(!g.clk?.length||tc.includes('/'))return null;const base=parseInt(tc);if(!base)return null;const mine=g.clk.filter((_,i)=>i%2==(c=='w'?0:1));return mine.length?100*mine.filter(t=>t>base*.1).length/mine.length:null}
+function gameList(gs,isMe){return gs.map(g=>{const c=isMe(g);return{d:when(g),p:points(g,c),r:+g.h[c=='w'?'WhiteElo':'BlackElo']||null}}).sort((a,b)=>a.d.localeCompare(b.d))}
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const METRICS=[
+['adv','Capitalizar ventaja','De las partidas donde tuviste +2 peones o más, porcentaje de puntos que sacaste.',e=>(e.s??0)>=200],
+['ope','Apertura','Precisión de tus jugadas 1 a 10, de 0 a 100, frente a Stockfish.',e=>e.f=='Apertura'],
+['tac','Tácticas','Porcentaje de posiciones tácticas donde no perdiste más de 1 peón.',e=>e.t],
+['time','Manejo del tiempo','Porcentaje de jugadas hechas con más del 10% de tu tiempo inicial.',null],
+['res','Recursos','De las partidas donde estuviste −2 peones o peor, porcentaje de puntos que rescataste.',e=>(e.s??0)<=-200]];
+function line(pts,unit){if(!pts.length)return'<p class="mu">Sin datos todavía.</p>';let lo=Math.min(...pts),hi=Math.max(...pts);const pad=Math.max((hi-lo)*.15,unit?5:30);lo-=pad;hi+=pad;if(unit){lo=Math.max(0,lo);hi=Math.min(100,hi)}
+const x=i=>pts.length>1?40+i*270/(pts.length-1):175,y=v=>110-100*(v-lo)/(hi-lo||1);
+return`<svg class="chart" viewBox="0 0 340 122" role="img" aria-label="Evolución, último valor ${Math.round(pts.at(-1))}${unit}">${[lo,(lo+hi)/2,hi].map(v=>`<line x1="34" x2="312" y1="${y(v)}" y2="${y(v)}" stroke="#2b3d35"/><text x="30" y="${y(v)+4}" text-anchor="end">${Math.round(v)}</text>`).join('')}<polyline fill="none" stroke="#e8c46a" stroke-width="2" points="${pts.map((v,i)=>x(i)+','+y(v)).join(' ')}"/>${pts.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="${pts.length>60?1:i==pts.length-1?4:2.5}" fill="#e8c46a"><title>${Math.round(v)}${unit}</title></circle>`).join('')}<text class="last" x="316" y="${y(pts.at(-1))+4}">${Math.round(pts.at(-1))}</text></svg>`}
+const rolling=a=>a.map((_,i)=>mean(a.slice(Math.max(0,i-4),i+1)));
+function delta(a,unit){if(a.length<4)return'';const h=a.length>>1,d=Math.round(mean(a.slice(-h))-mean(a.slice(0,h)));return`<span class="badge ${d<0?'bad':'ok'}">${d>0?'▲ +':d<0?'▼ ':''}${d}${unit}</span>`}
+function showAn(){const box=$('an');if(!anData){box.innerHTML='<div class="card"><h2>Analíticas</h2><p>Primero analiza tus partidas en <b>Debilidades</b>. Aquí aparecerán tus gráficas.</p></div>';return}
+const{games,per}=anData,rt=games.map(g=>g.r).filter(Boolean),res=games.filter(g=>g.p!=null),n=[1,.5,0].map(v=>res.filter(g=>g.p==v).length),tot=res.length||1;let off=25;
+const donut=n.map((v,i)=>{const pc=100*v/tot,c=`<circle cx="50" cy="50" r="15.9" transform="scale(1)" fill="none" stroke="${['#8ddca4','#8a9a91','#ff8d7a'][i]}" stroke-width="10" stroke-dasharray="${Math.max(pc-.8,0)} ${100-Math.max(pc-.8,0)}" stroke-dashoffset="${off}"/>`;off-=pc;return c}).join('');
+box.innerHTML=`<div class="card"><h2>Rating ${delta(rt,'')}</h2>${line(rt,'')}<p class="mu">${rt.length} partidas con rating. Si mezclas Chess.com y Lichess, sus escalas son distintas.</p></div>
+<div class="card"><h2>Partidas</h2><div class="pie"><svg viewBox="28 28 44 44" role="img" aria-label="Resultados">${donut}</svg><p>${['Ganadas','Tablas','Perdidas'].map((t,i)=>`<span class="${['ok','mu','bad'][i]}">●</span> ${t}: <b>${n[i]}</b> (${Math.round(100*n[i]/tot)}%)`).join('<br>')}</p></div></div>`+
+METRICS.map(([k,name,desc,flt])=>{const vals=per.map(g=>g[k]).filter(v=>v!=null),trend=rolling(vals),cnt=flt?errors.filter(flt).length:0;
+return`<div class="card"><h2>${name} ${delta(vals,'%')}</h2>${line(trend,'%')}<p class="mu">Promedio: ${vals.length?Math.round(mean(vals))+'%':'sin datos'} · ${vals.length} partidas</p><button data-det="${k}">Detalles</button> ${flt?`<button class="p" data-pr="${k}"${cnt?'':' disabled'}>Practicar (${cnt})</button>`:''}<div id="det-${k}" hidden><p>${desc} La línea es el promedio de las últimas 5 partidas con dato.</p><table><tr><th>Fecha</th><th>Valor</th></tr>${per.filter(g=>g[k]!=null).slice(-10).reverse().map(g=>`<tr><td>${esc(g.d.slice(0,10)||'—')}</td><td>${Math.round(g[k])}%</td></tr>`).join('')}</table></div></div>`}).join('')}
+$('an').onclick=e=>{const d=e.target.dataset;if(d.det)$('det-'+d.det).hidden^=1;if(d.pr){practiceOnly=METRICS.find(m=>m[0]==d.pr)[3];cur=null;tab(3)}};
 const CATS=['Apertura','Medio juego','Final','Tácticas','Estrategia'];
 function radar(v){const have=v.filter(x=>x);if(!have.length)return'';const lo=Math.max(0,Math.floor((Math.min(...have)-300)/100)*100),hi=Math.ceil((Math.max(...have)+200)/100)*100;
 const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/5;return[180+r*Math.cos(a),150+r*Math.sin(a)]},poly=r=>CATS.map((_,i)=>pt(i,r).join()).join(' ');
@@ -129,16 +155,16 @@ async function analyze(games,isMe,limit=8){if(busy)return;halt=false;let all=gam
 if(!games){const u=$('me').value;all=parse($('pgn').value);mine=all.filter(g=>side(g,u));isMe=g=>side(g,u)}
 if(!mine.length){$('st').textContent=all.length?'Tu usuario no aparece en esas partidas.':'No pude leer partidas en ese PGN.';return}
 busy=true;planInfo=null;const head=`<div class="card"><h2>Tus aperturas (${mine.length} partidas)</h2>${table(stats(mine,isMe))}</div>`+reviews(mine);$('rep').innerHTML=head;
-try{$('st').textContent='Cargando el motor…';const w=await startEngine(),ph={},cp={},real=[],found=[],sample=limit?mine.slice(0,limit):mine;let done=0;$('stop').hidden=false;
-for(const[i,g]of sample.entries()){$('st').textContent=`Stockfish revisando partida ${i+1} de ${sample.length}…`;if(halt)break;const c=isMe(g),b=new Chess();done++;const r=+g.h[c=='w'?'WhiteElo':'BlackElo'];if(r>0)real.push(r);
+try{$('st').textContent='Cargando el motor…';const w=await startEngine(),ph={},cp={},real=[],found=[],per=[],sample=limit?mine.slice(0,limit):mine;let done=0;$('stop').hidden=false;
+for(const[i,g]of sample.entries()){$('st').textContent=`Stockfish revisando partida ${i+1} de ${sample.length}…`;if(halt)break;const c=isMe(g),b=new Chess();done++;const acc=[],tac=[];let top=0,low=0;const r=+g.h[c=='w'?'WhiteElo':'BlackElo'];if(r>0)real.push(r);
 for(let p=0;p<Math.min(g.m.length,80);p++){if(halt)break;if(b.turn()!=c){if(!b.move(g.m[p],{sloppy:true}))break;continue}
 const fen=b.fen(),f=phase(p,b),a=await evalPos(w,fen),mv=b.move(g.m[p],{sloppy:true});if(!mv)break;ph[f]??={n:0,e:0,l:0};ph[f].n++;
 const bm=new Chess(fen).move({from:a.best.slice(0,2),to:a.best.slice(2,4),promotion:a.best[4]||'q'}),cats=[f];if(bm&&/[x+#=]/.test(bm.san))cats.push('Tácticas');else if(f!='Apertura')cats.push('Estrategia');
 const count=l=>{if(Math.abs(a.s)>=1000)return;for(const k of cats){cp[k]??={n:0,l:0};cp[k].n++;cp[k].l+=Math.min(l,500)}};
-const played=mv.from+mv.to+(mv.promotion||'');if(played==a.best){count(0);continue}
-const after=b.game_over()?(b.in_checkmate()?-1500:0):(await evalPos(w,b.fen())).s,loss=Math.max(0,a.s+after);ph[f].l+=Math.min(loss,500);count(loss);
-if(loss>=150){ph[f].e++;found.push({fen,best:a.best,played:mv.san,f,loss})}}}
-errors=found.sort((a,b)=>b.loss-a.loss).slice(0,30);save('pd_err',errors);
+const played=mv.from+mv.to+(mv.promotion||'');const isT=cats.includes('Tácticas');top=Math.max(top,a.s);low=Math.min(low,a.s);if(played==a.best){count(0);if(f=='Apertura')acc.push(100);if(isT)tac.push(100);continue}
+const after=b.game_over()?(b.in_checkmate()?-1500:0):(await evalPos(w,b.fen())).s,loss=Math.max(0,a.s+after);ph[f].l+=Math.min(loss,500);count(loss);if(f=='Apertura')acc.push(100*Math.exp(-loss/200));if(isT)tac.push(loss<100?100:0);
+if(loss>=150){ph[f].e++;found.push({fen,best:a.best,played:mv.san,f,loss,s:a.s,t:isT})}}if(!halt){const pt=points(g,c),sc=x=>x&&pt!=null?100*pt:null;per.push({d:when(g),adv:sc(top>=200),res:sc(low<=-200),ope:mean(acc),tac:mean(tac),time:timeScore(g,c)})}}
+errors=found.sort((a,b)=>b.loss-a.loss).slice(0,30);save('pd_err',errors);per.sort((a,b)=>a.d.localeCompare(b.d));anData={games:gameList(mine,isMe).slice(-500),per};save('pd_an',anData);showAn();
 const rows=Object.entries(ph).map(([k,v])=>({k,e:v.e,r:100*v.e/v.n,l:Math.round(v.l/v.n)/100})),worst=[...rows].sort((a,b)=>b.l-a.l)[0];
 $('rep').innerHTML=`<div class="card"><h2>Tu punto débil: ${worst.k.toLowerCase()}</h2><table><tr><th>Fase</th><th>Errores graves</th><th>Pérdida por jugada</th></tr>${rows.map(r=>`<tr><td>${r.k}</td><td>${r.e} (${r.r.toFixed(0)}%)</td><td>${r.l.toFixed(2)} peones</td></tr>`).join('')}</table><p class="mu">${done} partidas revisadas, hasta la jugada 40, a profundidad 10.</p><button class="p" id="fix">Practicar mis ${errors.length} errores</button></div>`+eloCard(cp,real)+(planInfo?'<div class="card" id="plan"></div>':'')+head;
 planCard(planInfo);$('fix').onclick=()=>{cur=null;tab(3)};$('st').textContent='Listo.';
@@ -170,7 +196,7 @@ $('rout').innerHTML=`<div class="card"><h2>${weak?'Llévalo a: '+esc(weak.k):'Fa
 
 /* ---- práctica con repetición espaciada ---- */
 const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};let cur=null,game,sel=null,turnNo=0;
-function items(){return[...errors.map(e=>({id:e.fen,err:e})),...lines.map(l=>({id:l[3]+l[4],line:l}))]}
+function items(){if(practiceOnly){const a=errors.filter(practiceOnly);if(a.length)return a.map(e=>({id:e.fen,err:e}));practiceOnly=null}return[...errors.map(e=>({id:e.fen,err:e})),...lines.map(l=>({id:l[3]+l[4],line:l}))]}
 function next(){const all=items();if(!all.length)return draw();turnNo++;
 const due=all.filter(x=>x.id!=cur?.id).sort((a,b)=>(score[a.id]?.due??0)-(score[b.id]?.due??0));cur=due[0]||all[0];cur.miss=false;setup()}
 function setup(){cur.miss=false;sel=null;$('fb').textContent='';$('ai').textContent='';
@@ -202,16 +228,16 @@ $('why').onclick=async()=>{if(!cur)return;$('ai').textContent='Pensando…';try{
 
 let store=null;
 function recent(t){const parts=t.replace(/\r/g,'').split(/\n(?=\[Event )/);let out='';for(const g of parts){if(out.length+g.length>100000)break;out+=g.trim()+'\n\n'}return out}
-async function persist(){if(!store)return;try{await store.set({me:$('me').value,pgn:recent($('pgn').value),errors,lines,goal:load('pd_goal',''),areas:planInfo?.areas||[],saved:new Date().toISOString()});$('cloud').textContent='Guardado en tu cuenta.'}catch{$('cloud').textContent='No se pudo guardar en tu cuenta.'}}
+async function persist(){if(!store)return;try{await store.set({me:$('me').value,pgn:recent($('pgn').value),errors,lines,goal:load('pd_goal',''),areas:planInfo?.areas||[],analytics:anData&&{games:anData.games.slice(-200),per:anData.per.slice(-100)},saved:new Date().toISOString()});$('cloud').textContent='Guardado en tu cuenta.'}catch{$('cloud').textContent='No se pudo guardar en tu cuenta.'}}
 (async()=>{if(!window.claude)return;try{const[db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);if(!db||!user)return;const ref=db.collection('data/users/'+await user.id()).doc('perfil'),snap=await ref.get();store=ref;
-if(snap.exists&&!$('pgn').value){const d=snap.data();$('me').value=d.me||'';$('pgn').value=d.pgn||'';if(d.errors?.length)errors=[...d.errors];if(d.lines?.length){lines=d.lines.map(l=>[...l]);showLines()}if(d.goal)save('pd_goal',d.goal);if(d.pgn)$('cloud').textContent='Tus partidas guardadas ya están cargadas. Toca Analizar.'}}catch{$('cloud').textContent='No se pudo leer lo guardado.'}})();
-$('go').onclick=async()=>{await analyze();if(side&&parse($('pgn').value).some(g=>side(g,$('me').value)))persist()};
+if(snap.exists&&!$('pgn').value){const d=snap.data();$('me').value=d.me||'';$('pgn').value=d.pgn||'';if(d.errors?.length)errors=[...d.errors];if(d.lines?.length){lines=d.lines.map(l=>[...l]);showLines()}if(d.goal)save('pd_goal',d.goal);if(d.analytics){anData=JSON.parse(JSON.stringify(d.analytics));showAn()}if(d.pgn)$('cloud').textContent='Tus partidas guardadas ya están cargadas. Toca Analizar.'}}catch{$('cloud').textContent='No se pudo leer lo guardado.'}})();
+$('go').onclick=async()=>{await analyze(undefined,undefined,+$('depthn').value);if(side&&parse($('pgn').value).some(g=>side(g,$('me').value)))persist()};
 document.addEventListener('click',e=>{if(e.target.id=='mk'||e.target.id=='gen')setTimeout(()=>{if($('pgn').value)persist()},0)});
 $('stop').onclick=()=>halt=true;
 async function get(url,opt){const r=await fetch(url,opt);if(r.status==404)throw Error('usuario no encontrado');if(r.status==429)throw Error('demasiadas peticiones, espera un minuto');if(!r.ok)throw Error('error '+r.status);return r}
 async function chessCom(u,say){const{archives}=await(await get(`https://api.chess.com/pub/player/${u}/games/archives`)).json(),out=[];
 for(const[i,url]of[...archives].reverse().entries()){say(`Chess.com: mes ${i+1} de ${archives.length}…`);const{games}=await(await get(url)).json();out.push(...games.filter(g=>g.rules=='chess'&&g.pgn).reverse().map(g=>g.pgn))}return out.join('\n\n')}
-async function lichess(u,say){say('Lichess: descargando (puede tardar varios minutos)…');return(await get(`https://lichess.org/api/games/user/${u}?opening=true&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence`,{headers:{Accept:'application/x-chess-pgn'}})).text()}
+async function lichess(u,say){say('Lichess: descargando (puede tardar varios minutos)…');return(await get(`https://lichess.org/api/games/user/${u}?opening=true&clocks=true&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence`,{headers:{Accept:'application/x-chess-pgn'}})).text()}
 let connecting=false;
 $('con').onclick=async()=>{if(connecting||busy)return;const say=t=>$('cst').textContent=t,accounts=[[$('cc').value.trim().toLowerCase(),chessCom,'Chess.com'],[$('li').value.trim(),lichess,'Lichess']].filter(a=>a[0]);
 if(!accounts.length)return say('Escribe al menos un usuario.');
@@ -224,6 +250,7 @@ const when=g=>(g.h.UTCDate||g.h.Date||'')+(g.h.UTCTime||'');games.sort((a,b)=>wh
 save('pd_acc',[$('cc').value,$('li').value]);analyze(games,g=>who.get(g),+$('depthn').value)};
 [$('cc').value,$('li').value]=load('pd_acc',['','']);
 $('file').onchange=async e=>{const f=e.target.files[0];if(f)$('pgn').value=await f.text()};
+showAn();
 $('demo').onclick=()=>{$('me').value='Ejemplo';$('pgn').value=`[Event "Ejemplo inventado"]
 [White "Ejemplo"]
 [Black "Rival"]
